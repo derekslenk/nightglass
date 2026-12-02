@@ -277,8 +277,8 @@ func TestTrimFrameTolerance(t *testing.T) {
 }
 
 func TestComposeFlatBlackPicture(t *testing.T) {
-	// A picture that is one flat color has no frame to find, and must still
-	// compose to a full canvas rather than collapse or panic.
+	// A picture that is one flat color has no frame to find, and must still be
+	// drawn (opaque black at the center) rather than collapse or panic.
 	src := framed(40, 30, 40, 0, 0, 0, flat(0))
 	if got := trimFrame(src).Bounds(); got != src.Bounds() {
 		t.Errorf("flat black picture trimmed to %v", got)
@@ -291,10 +291,11 @@ func TestComposeFlatBlackPicture(t *testing.T) {
 func TestTrimFrameShapes(t *testing.T) {
 	// Each row is a 120x80 picture with a flat black frame on some sides; the
 	// result must be exactly the content rectangle. A top and bottom frame
-	// thicker than half the height hides the side frame from the first pass.
-	// After the table: a 30px frame on the left with one bright pixel 20px
-	// before the wall of picture is a star in black sky, not a frame edge, so
-	// nothing is trimmed.
+	// together thicker than half the height hides the side frame from the
+	// first pass. After the table: a 30px frame on the left with one bright
+	// pixel 20px before the wall of picture (past the 16-line ringing
+	// allowance) is a star in black sky, not a frame edge, so nothing is
+	// trimmed.
 	for _, c := range []struct {
 		name                     string
 		left, right, top, bottom int
@@ -327,7 +328,8 @@ func TestTrimFrameJPEG(t *testing.T) {
 	// frame pixels in the blocks next to the picture, so the trim must look
 	// past those faint lines and still land within 3px of the real edge.
 	// (Colored content also bleeds chroma across its 16px block, which tints
-	// the frame there; that tint is real and is left in place.)
+	// the frame there; that tint is real and is left in place, which is why
+	// this test's content is gray.)
 	src := framed(400, 300, 53, 53, 0, 0, flat(0))
 	for y := 0; y < 300; y++ {
 		for x := 53; x < 347; x++ {

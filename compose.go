@@ -122,7 +122,7 @@ func trimFrame(src image.Image) image.Image {
 				return 0 // stray specks with no wall behind them: a star in dark sky
 			}
 		}
-		return 0 // flat all the way across: a plain dark picture, not a frame
+		return 0 // no wall found: a plain dark picture, not a frame
 	}
 	// A thick top and bottom frame hides the side frame from the first pass
 	// (the side's wall is under half the full height), so pass again until
