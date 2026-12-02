@@ -36,5 +36,9 @@ _Avoid_: Secondary monitor
 The filled area around a centered picture: left and right normally, top and bottom for a panorama wider than the screen.
 _Avoid_: Letterbox, pillarbox, borders
 
+**Frame**:
+Flat black padding baked into a picture by its author (a portrait padded to a wide canvas, say). Trimmed off before rendering so the Bars follow the picture's real edge.
+_Avoid_: Border, bars (reserved for what the app paints)
+
 **Bar style**:
 How the Bars get their color from the picture's edges. Either **Soft blend** (smooth gradient, the default) or **Crisp follow** (tracks the edge closely).

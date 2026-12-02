@@ -42,10 +42,12 @@ func (b BarStyle) blurDivisor() int {
 	return 12
 }
 
-// compose renders src centered on a monW x monH canvas. The bars are painted
+// compose trims any flat black frame baked into src (see trimFrame), then
+// renders the picture centered on a monW x monH canvas. The bars are painted
 // line by line with the color of the picture's adjacent edge, smoothed along
 // the edge, so they fade with the picture (e.g. sky at top, snow at bottom).
 func compose(src image.Image, monW, monH int, style BarStyle) *image.RGBA {
+	src = trimFrame(src)
 	sb := src.Bounds()
 	dst := fitRect(sb.Dx(), sb.Dy(), monW, monH)
 	out := image.NewRGBA(image.Rect(0, 0, monW, monH))
@@ -68,6 +70,74 @@ func compose(src image.Image, monW, monH int, style BarStyle) *image.RGBA {
 		}
 	}
 	return out
+}
+
+// trimFrame crops the flat near-black frame some APOD pictures carry (a
+// portrait padded to a wide canvas, say), so the bars follow the picture's
+// real edge instead of copying the frame. Each edge is judged on its own: its
+// first pixel must be near-black (every channel at most 7/255), the lines in
+// from the edge must match that pixel to within 2 levels, and once a line
+// differs, a line within the next 16 must differ in more than half its pixels
+// (JPEG ringing lifts a few frame pixels in the block next to the picture).
+// The frame then ends at that wall of picture. An edge line that is not flat
+// is no frame, so noisy dark sky and a picture's own dark edge stay; a lone
+// star in clipped black sky has no wall behind it, so it stays too.
+func trimFrame(src image.Image) image.Image {
+	sub, ok := src.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok {
+		return src
+	}
+	b := src.Bounds()
+	// frameDepth counts the frame lines along one edge; at(i, j) is pixel j
+	// of the i-th line in from that edge.
+	frameDepth := func(lines, length int, at func(i, j int) color.Color) int {
+		ar, ag, ab, _ := at(0, 0).RGBA()
+		if ar > 7*0x101 || ag > 7*0x101 || ab > 7*0x101 {
+			return 0
+		}
+		same := func(a, b uint32) bool { return max(a, b)-min(a, b) <= 2*0x101 }
+		first := -1 // first line with any pixel off the anchor
+		for i := 0; i < lines; i++ {
+			differ := 0
+			for j := 0; j < length; j++ {
+				r, g, bl, _ := at(i, j).RGBA()
+				if !same(r, ar) || !same(g, ag) || !same(bl, ab) {
+					differ++
+				}
+			}
+			switch {
+			case 2*differ > length:
+				return i // the frame ends at a wall of picture
+			case differ > 0 && first < 0:
+				if i == 0 {
+					return 0 // the edge line itself is not flat: dark sky or picture, not a frame
+				}
+				first = i
+			}
+			// JPEG ringing lifts a few frame pixels in the block next to the
+			// picture, so the wall may sit a few faint lines past the first.
+			if first >= 0 && i-first >= 16 {
+				return 0 // stray specks with no wall behind them: a star in dark sky
+			}
+		}
+		return 0 // no wall found: a plain dark picture, not a frame
+	}
+	// A thick top and bottom frame hides the side frame from the first pass
+	// (the side's wall is under half the full height), so pass again until
+	// nothing more comes off.
+	for {
+		prev := b
+		b.Min.X += frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Min.X+i, b.Min.Y+j) })
+		b.Max.X -= frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Max.X-1-i, b.Min.Y+j) })
+		b.Min.Y += frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Min.Y+i) })
+		b.Max.Y -= frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Max.Y-1-i) })
+		if b == prev {
+			break
+		}
+	}
+	return sub.SubImage(b)
 }
 
 // edgeProfile returns one color per line along an edge of the placed picture:
