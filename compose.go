@@ -74,11 +74,13 @@ func compose(src image.Image, monW, monH int, style BarStyle) *image.RGBA {
 // trimFrame crops the flat near-black frame some APOD pictures carry (a
 // portrait padded to a wide canvas, say), so the bars follow the picture's
 // real edge instead of copying the frame. Each edge is judged on its own: its
-// first pixel must be near-black (every channel at most 7/255), every frame
-// line must match that pixel to within 2 levels, and the first line that
-// differs must differ in more than half its pixels. A padded frame ends at a
-// wall of picture; clipped black sky ends at a lone star and noisy dark sky
-// never matches, so neither is trimmed.
+// first pixel must be near-black (every channel at most 7/255), the lines in
+// from the edge must match that pixel to within 2 levels, and once a line
+// differs, a line within the next 16 must differ in more than half its pixels
+// (JPEG ringing lifts a few frame pixels in the block next to the picture).
+// The frame then ends at that wall of picture. An edge line that is not flat
+// is no frame, so noisy dark sky and a picture's own dark edge stay; a lone
+// star in clipped black sky has no wall behind it, so it stays too.
 func trimFrame(src image.Image) image.Image {
 	sub, ok := src.(interface {
 		SubImage(image.Rectangle) image.Image
@@ -95,6 +97,7 @@ func trimFrame(src image.Image) image.Image {
 			return 0
 		}
 		same := func(a, b uint32) bool { return max(a, b)-min(a, b) <= 2*0x101 }
+		first := -1 // first line with any pixel off the anchor
 		for i := 0; i < lines; i++ {
 			differ := 0
 			for j := 0; j < length; j++ {
@@ -103,11 +106,19 @@ func trimFrame(src image.Image) image.Image {
 					differ++
 				}
 			}
-			if differ > 0 {
-				if 2*differ > length {
-					return i
+			switch {
+			case 2*differ > length:
+				return i // the frame ends at a wall of picture
+			case differ > 0 && first < 0:
+				if i == 0 {
+					return 0 // the edge line itself is not flat: dark sky or picture, not a frame
 				}
-				return 0
+				first = i
+			}
+			// JPEG ringing lifts a few frame pixels in the block next to the
+			// picture, so the wall may sit a few faint lines past the first.
+			if first >= 0 && i-first >= 16 {
+				return 0 // stray specks with no wall behind them: a star in dark sky
 			}
 		}
 		return 0 // flat all the way across: a plain dark picture, not a frame

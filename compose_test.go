@@ -289,8 +289,8 @@ func TestComposeFlatBlackPicture(t *testing.T) {
 
 func TestTrimFrameShapes(t *testing.T) {
 	// Each row is a 120x80 picture with flat black bars on some sides; the
-	// result must be exactly the content rectangle. The last row has a frame
-	// on the left whose first differing column holds one bright pixel: that
+	// result must be exactly the content rectangle. The last case has a frame
+	// on the left with one bright pixel 20px before the wall of picture: that
 	// is a star in black sky, not a frame edge, so the left side stays.
 	for _, c := range []struct {
 		name                     string
@@ -311,30 +311,41 @@ func TestTrimFrameShapes(t *testing.T) {
 		}
 	}
 	sparse := framed(120, 80, 30, 0, 0, 0, flat(0))
-	sparse.SetRGBA(20, 40, color.RGBA{255, 255, 255, 255}) // one star 20px into the "frame"
+	sparse.SetRGBA(10, 40, color.RGBA{255, 255, 255, 255}) // one star 10px into the "frame"
 	if got := trimFrame(sparse).Bounds(); got != image.Rect(0, 0, 120, 80) {
 		t.Errorf("sparse first line: got %v, want untouched", got)
 	}
 }
 
 func TestTrimFrameJPEG(t *testing.T) {
-	// Production pictures arrive as JPEG (*image.YCbCr). Encoding blurs the
-	// frame edge over a pixel or two, so the trim must land within 3px.
+	// Production pictures arrive as JPEG (*image.YCbCr). With the frame edge
+	// off the 8px block grid and textured gray content, ringing lifts a few
+	// frame pixels in the blocks next to the picture, so the trim must look
+	// past those faint lines and still land within 3px of the real edge.
+	// (Colored content also bleeds chroma across its 16px block, which tints
+	// the frame there; that tint is real and is left in place.)
+	src := framed(400, 300, 53, 53, 0, 0, flat(0))
+	for y := 0; y < 300; y++ {
+		for x := 53; x < 347; x++ {
+			v := uint8(60 + (x*3+y*5)%180)
+			src.SetRGBA(x, y, color.RGBA{v, v, v, 255})
+		}
+	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, framed(400, 300, 50, 50, 0, 0, flat(0)), &jpeg.Options{Quality: 90}); err != nil {
+	if err := jpeg.Encode(&buf, src, &jpeg.Options{Quality: 85}); err != nil {
 		t.Fatal(err)
 	}
-	src, err := jpeg.Decode(&buf)
+	dec, err := jpeg.Decode(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := src.(*image.YCbCr); !ok {
-		t.Fatalf("decoded as %T, want *image.YCbCr", src)
+	if _, ok := dec.(*image.YCbCr); !ok {
+		t.Fatalf("decoded as %T, want *image.YCbCr", dec)
 	}
-	got := trimFrame(src).Bounds()
+	got := trimFrame(dec).Bounds()
 	within := func(a, b int) bool { return max(a-b, b-a) <= 3 }
-	if !within(got.Min.X, 50) || !within(got.Max.X, 350) || got.Min.Y != 0 || got.Max.Y != 300 {
-		t.Errorf("JPEG frame trimmed to %v, want about (50,0)-(350,300)", got)
+	if !within(got.Min.X, 53) || !within(got.Max.X, 347) || got.Min.Y != 0 || got.Max.Y != 300 {
+		t.Errorf("JPEG frame trimmed to %v, want about (53,0)-(347,300)", got)
 	}
 }
 
