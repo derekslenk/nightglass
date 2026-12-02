@@ -71,54 +71,51 @@ func compose(src image.Image, monW, monH int, style BarStyle) *image.RGBA {
 	return out
 }
 
-// trimFrame crops the uniform near-black frame some APOD pictures carry (a
-// pillarboxed portrait, say), so the bars follow the real edge of the picture
-// instead of copying its black border. A frame line must match the corner
-// pixel to within 2 levels: a padded border decodes pixel-flat, while real
-// dark sky carries noise, so dark content is left alone.
+// trimFrame crops the flat near-black frame some APOD pictures carry (a
+// portrait padded to a wide canvas, say), so the bars follow the picture's
+// real edge instead of copying the frame. Each edge is judged on its own: its
+// first pixel must be near-black (every channel at most 7/255), every frame
+// line must match that pixel to within 2 levels, and the first line that
+// differs must differ in more than half its pixels. A padded frame ends at a
+// wall of picture; clipped black sky ends at a lone star and noisy dark sky
+// never matches, so neither is trimmed.
 func trimFrame(src image.Image) image.Image {
-	sub, ok := src.(interface{ SubImage(image.Rectangle) image.Image })
+	sub, ok := src.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
 	if !ok {
 		return src
 	}
 	b := src.Bounds()
-	cr, cg, cb, _ := src.At(b.Min.X, b.Min.Y).RGBA()
-	if cr > 7<<8 || cg > 7<<8 || cb > 7<<8 {
-		return src
-	}
-	close := func(a, b uint32) bool { return max(a, b)-min(a, b) <= 2<<8 }
-	dark := func(x, y int) bool {
-		r, g, bl, _ := src.At(x, y).RGBA()
-		return close(r, cr) && close(g, cg) && close(bl, cb)
-	}
-	darkCol := func(x int) bool {
-		for y := b.Min.Y; y < b.Max.Y; y++ {
-			if !dark(x, y) {
-				return false
+	// frameDepth counts the frame lines along one edge; at(i, j) is pixel j
+	// of the i-th line in from that edge.
+	frameDepth := func(lines, length int, at func(i, j int) color.Color) int {
+		ar, ag, ab, _ := at(0, 0).RGBA()
+		if ar > 7*0x101 || ag > 7*0x101 || ab > 7*0x101 {
+			return 0
+		}
+		same := func(a, b uint32) bool { return max(a, b)-min(a, b) <= 2*0x101 }
+		for i := 0; i < lines; i++ {
+			differ := 0
+			for j := 0; j < length; j++ {
+				r, g, bl, _ := at(i, j).RGBA()
+				if !same(r, ar) || !same(g, ag) || !same(bl, ab) {
+					differ++
+				}
+			}
+			if differ > 0 {
+				if 2*differ > length {
+					return i
+				}
+				return 0
 			}
 		}
-		return true
+		return 0 // flat all the way across: a plain dark picture, not a frame
 	}
-	darkRow := func(y int) bool {
-		for x := b.Min.X; x < b.Max.X; x++ {
-			if !dark(x, y) {
-				return false
-			}
-		}
-		return true
-	}
-	for b.Dx() > 1 && darkCol(b.Min.X) {
-		b.Min.X++
-	}
-	for b.Dx() > 1 && darkCol(b.Max.X-1) {
-		b.Max.X--
-	}
-	for b.Dy() > 1 && darkRow(b.Min.Y) {
-		b.Min.Y++
-	}
-	for b.Dy() > 1 && darkRow(b.Max.Y-1) {
-		b.Max.Y--
-	}
+	b.Min.X += frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Min.X+i, b.Min.Y+j) })
+	b.Max.X -= frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Max.X-1-i, b.Min.Y+j) })
+	b.Min.Y += frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Min.Y+i) })
+	b.Max.Y -= frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Max.Y-1-i) })
 	return sub.SubImage(b)
 }
 

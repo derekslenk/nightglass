@@ -167,8 +167,8 @@ func TestComposeCrispStyleKeepsHorizonSharp(t *testing.T) {
 }
 
 func TestComposeTrimsBakedInBlackFrame(t *testing.T) {
-	// A 400x300 picture that is really a 300x300 red square with 50px black
-	// pillarbox bars baked in. Without trimming, the bars copy that black.
+	// A 400x300 picture that is really a 300x300 red square with 50px flat
+	// black bars baked in. Without trimming, the bars copy that black.
 	red := color.RGBA{200, 40, 40, 255}
 	src := image.NewRGBA(image.Rect(0, 0, 400, 300))
 	for y := 0; y < 300; y++ {
@@ -191,7 +191,7 @@ func TestComposeTrimsBakedInBlackFrame(t *testing.T) {
 func TestTrimFrameLeavesNoisyDarkContentAlone(t *testing.T) {
 	// Dark sky with sensor noise (values 0..7) is content, not padding, even
 	// though every pixel is "near black". Neither a dark top half nor a fully
-	// dark picture may be trimmed.
+	// dark picture is trimmed.
 	noisy := func(w, h, darkRows int) *image.RGBA {
 		img := image.NewRGBA(image.Rect(0, 0, w, h))
 		for y := 0; y < h; y++ {
@@ -209,6 +209,79 @@ func TestTrimFrameLeavesNoisyDarkContentAlone(t *testing.T) {
 		if got := trimFrame(src).Bounds(); got != src.Bounds() {
 			t.Errorf("noisy dark content trimmed to %v", got)
 		}
+	}
+}
+
+// framed makes a w x h picture: flat gray content inside a frame of the given
+// widths, each frame pixel set by frameAt(x, y).
+func framed(w, h, left, right, top, bottom int, frameAt func(x, y int) uint8) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			v := uint8(200)
+			if x < left || x >= w-right || y < top || y >= h-bottom {
+				v = frameAt(x, y)
+			}
+			img.SetRGBA(x, y, color.RGBA{v, v, v, 255})
+		}
+	}
+	return img
+}
+
+func flat(v uint8) func(x, y int) uint8 { return func(int, int) uint8 { return v } }
+
+func TestTrimFrameKeepsClippedBlackSky(t *testing.T) {
+	// A processed astrophoto: background clipped to exactly 0, a galaxy in the
+	// middle, one stray star. Every edge line is flat black, but the first line
+	// that differs holds a single star, so nothing is a frame.
+	src := framed(1000, 600, 1000, 0, 0, 0, flat(0))
+	white := color.RGBA{255, 255, 255, 255}
+	for y := 250; y < 350; y++ {
+		for x := 400; x < 600; x++ {
+			src.SetRGBA(x, y, white)
+		}
+	}
+	src.SetRGBA(100, 50, white)
+	if got := trimFrame(src).Bounds(); got != src.Bounds() {
+		t.Errorf("clipped black sky trimmed to %v", got)
+	}
+}
+
+func TestTrimFrameTolerance(t *testing.T) {
+	// Side bars 10px wide on a 60x40 picture. The frame may wobble 2 levels
+	// around its first pixel and that pixel may be up to 7/255; one more of
+	// either and the bars are left alone.
+	content := image.Rect(10, 0, 50, 40)
+	for _, c := range []struct {
+		name    string
+		frameAt func(x, y int) uint8
+		trimmed bool
+	}{
+		{"spread of 2 levels trims", func(x, y int) uint8 { return uint8((x + y) % 3) }, true},
+		{"spread of 3 levels stays", func(x, y int) uint8 { return uint8((x + y) % 4) }, false},
+		{"first pixel 7 trims", flat(7), true},
+		{"first pixel 8 stays", flat(8), false},
+	} {
+		src := framed(60, 40, 10, 10, 0, 0, c.frameAt)
+		want := src.Bounds()
+		if c.trimmed {
+			want = content
+		}
+		if got := trimFrame(src).Bounds(); got != want {
+			t.Errorf("%s: got %v, want %v", c.name, got, want)
+		}
+	}
+}
+
+func TestComposeFlatBlackPicture(t *testing.T) {
+	// A picture that is one flat color has no frame to find, and must still
+	// compose to a full canvas rather than collapse or panic.
+	src := framed(40, 30, 40, 0, 0, 0, flat(0))
+	if got := trimFrame(src).Bounds(); got != src.Bounds() {
+		t.Errorf("flat black picture trimmed to %v", got)
+	}
+	if out := compose(src, 64, 32, BarsSoft); out.Bounds() != image.Rect(0, 0, 64, 32) {
+		t.Errorf("bounds %v", out.Bounds())
 	}
 }
 
