@@ -10,8 +10,12 @@ Issues live in GitHub Issues on derekslenk/nightglass (via `gh`). See `docs/agen
 
 ### Triage labels
 
-Default vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+Default vocabulary: bug, enhancement, needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+
+### External peers
+
+Mode `auto`: hardened Claude or Codex adapter, default model, effort high. See `docs/agents/cross-model.json`.
