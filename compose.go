@@ -42,7 +42,8 @@ func (b BarStyle) blurDivisor() int {
 	return 12
 }
 
-// compose renders src centered on a monW x monH canvas. The bars are painted
+// compose trims any flat black frame baked into src (see trimFrame), then
+// renders the picture centered on a monW x monH canvas. The bars are painted
 // line by line with the color of the picture's adjacent edge, smoothed along
 // the edge, so they fade with the picture (e.g. sky at top, snow at bottom).
 func compose(src image.Image, monW, monH int, style BarStyle) *image.RGBA {
@@ -123,10 +124,19 @@ func trimFrame(src image.Image) image.Image {
 		}
 		return 0 // flat all the way across: a plain dark picture, not a frame
 	}
-	b.Min.X += frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Min.X+i, b.Min.Y+j) })
-	b.Max.X -= frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Max.X-1-i, b.Min.Y+j) })
-	b.Min.Y += frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Min.Y+i) })
-	b.Max.Y -= frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Max.Y-1-i) })
+	// A thick top and bottom frame hides the side frame from the first pass
+	// (the side's wall is under half the full height), so pass again until
+	// nothing more comes off.
+	for {
+		prev := b
+		b.Min.X += frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Min.X+i, b.Min.Y+j) })
+		b.Max.X -= frameDepth(b.Dx(), b.Dy(), func(i, j int) color.Color { return src.At(b.Max.X-1-i, b.Min.Y+j) })
+		b.Min.Y += frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Min.Y+i) })
+		b.Max.Y -= frameDepth(b.Dy(), b.Dx(), func(i, j int) color.Color { return src.At(b.Min.X+j, b.Max.Y-1-i) })
+		if b == prev {
+			break
+		}
+	}
 	return sub.SubImage(b)
 }
 

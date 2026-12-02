@@ -169,8 +169,8 @@ func TestComposeCrispStyleKeepsHorizonSharp(t *testing.T) {
 }
 
 func TestComposeTrimsBakedInBlackFrame(t *testing.T) {
-	// A 400x300 picture that is really a 300x300 red square with 50px flat
-	// black bars baked in. Without trimming, the bars copy that black.
+	// A 400x300 picture that is really a 300x300 red square with a 50px flat
+	// black frame on each side baked in. Without trimming, the bars copy that black.
 	red := color.RGBA{200, 40, 40, 255}
 	src := image.NewRGBA(image.Rect(0, 0, 400, 300))
 	for y := 0; y < 300; y++ {
@@ -235,7 +235,8 @@ func flat(v uint8) func(x, y int) uint8 { return func(int, int) uint8 { return v
 func TestTrimFrameKeepsClippedBlackSky(t *testing.T) {
 	// A processed astrophoto: background clipped to exactly 0, a galaxy in the
 	// middle, one stray star. Every edge line is flat black, but the first line
-	// that differs holds a single star, so nothing is a frame.
+	// that differs holds a single star (left, top) or the galaxy's edge, well
+	// under half the line (right, bottom), so nothing is a frame.
 	src := framed(1000, 600, 1000, 0, 0, 0, flat(0))
 	white := color.RGBA{255, 255, 255, 255}
 	for y := 250; y < 350; y++ {
@@ -250,9 +251,9 @@ func TestTrimFrameKeepsClippedBlackSky(t *testing.T) {
 }
 
 func TestTrimFrameTolerance(t *testing.T) {
-	// Side bars 10px wide on a 60x40 picture. The frame may wobble 2 levels
-	// around its first pixel and that pixel may be up to 7/255; one more of
-	// either and the bars are left alone.
+	// A 10px frame on each side of a 60x40 picture. The frame may wobble 2
+	// levels around its first pixel and that pixel may be up to 7/255; one
+	// more of either and the frame is left alone.
 	content := image.Rect(10, 0, 50, 40)
 	for _, c := range []struct {
 		name    string
@@ -282,16 +283,18 @@ func TestComposeFlatBlackPicture(t *testing.T) {
 	if got := trimFrame(src).Bounds(); got != src.Bounds() {
 		t.Errorf("flat black picture trimmed to %v", got)
 	}
-	if out := compose(src, 64, 32, BarsSoft); out.Bounds() != image.Rect(0, 0, 64, 32) {
-		t.Errorf("bounds %v", out.Bounds())
+	if c := compose(src, 64, 32, BarsSoft).RGBAAt(32, 16); c != (color.RGBA{0, 0, 0, 255}) {
+		t.Errorf("center pixel %v, want black", c)
 	}
 }
 
 func TestTrimFrameShapes(t *testing.T) {
-	// Each row is a 120x80 picture with flat black bars on some sides; the
-	// result must be exactly the content rectangle. The last case has a frame
-	// on the left with one bright pixel 20px before the wall of picture: that
-	// is a star in black sky, not a frame edge, so the left side stays.
+	// Each row is a 120x80 picture with a flat black frame on some sides; the
+	// result must be exactly the content rectangle. A top and bottom frame
+	// thicker than half the height hides the side frame from the first pass.
+	// After the table: a 30px frame on the left with one bright pixel 20px
+	// before the wall of picture is a star in black sky, not a frame edge, so
+	// nothing is trimmed.
 	for _, c := range []struct {
 		name                     string
 		left, right, top, bottom int
@@ -304,6 +307,7 @@ func TestTrimFrameShapes(t *testing.T) {
 		{"top and bottom", 0, 0, 8, 8, image.Rect(0, 8, 120, 72)},
 		{"left and right", 10, 10, 0, 0, image.Rect(10, 0, 110, 80)},
 		{"all four", 10, 10, 8, 8, image.Rect(10, 8, 110, 72)},
+		{"all four, thick top and bottom", 10, 10, 25, 25, image.Rect(10, 25, 110, 55)},
 	} {
 		src := framed(120, 80, c.left, c.right, c.top, c.bottom, flat(0))
 		if got := trimFrame(src).Bounds(); got != c.want {
@@ -318,7 +322,7 @@ func TestTrimFrameShapes(t *testing.T) {
 }
 
 func TestTrimFrameJPEG(t *testing.T) {
-	// Production pictures arrive as JPEG (*image.YCbCr). With the frame edge
+	// Production pictures usually arrive as JPEG (*image.YCbCr). With the frame edge
 	// off the 8px block grid and textured gray content, ringing lifts a few
 	// frame pixels in the blocks next to the picture, so the trim must look
 	// past those faint lines and still land within 3px of the real edge.
